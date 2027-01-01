@@ -5,7 +5,7 @@
 [![OpenSSF Best Practices](https://www.bestpractices.dev/projects/14938/badge)](https://www.bestpractices.dev/projects/14938)
 [![PyPI](https://img.shields.io/pypi/v/unicode-smuggling-guard)](https://pypi.org/project/unicode-smuggling-guard/)
 
-Last changed: 2026-11-19 · Source: <https://github.com/raulkivi/unicode-smuggling-guard>
+Last changed: 2027-01-01 · Source: <https://github.com/raulkivi/unicode-smuggling-guard>
 
 Catches invisible Unicode that hides instructions in code, docs and AI agent files: `CLAUDE.md`, `SKILL.md`, `AGENTS.md`, MCP tool descriptions and prompts.
 
@@ -83,7 +83,7 @@ unicode-smuggling-guard path/to/repo     # short alias: usguard
 | `--summary FILE` | Append a Markdown table, e.g. to `$GITHUB_STEP_SUMMARY`. |
 | `-` (as a path) | Read standard input, e.g. MCP tool descriptions. |
 
-Exit status: `0` clean, `1` hidden characters or control tokens found, or a file that must be scanned could not be read (see [Limits](#limits)), `2` usage error or internal error (the scan did not complete).
+Exit status: `0` clean, `1` findings in any category (hidden characters, terminal escape sequences, control tokens), or a file that must be scanned could not be read (see [Limits](#limits)), `2` usage error or internal error (the scan did not complete).
 
 ## Agent files and MCP tool descriptions
 
@@ -129,7 +129,7 @@ npx @modelcontextprotocol/inspector --cli node build/index.js --method tools/lis
 | `control` | C0/C1 controls except tab, LF, CR, form feed | Terminal escape injection (colors, cursor movement, erasing text), invisible bytes. |
 | `invisible` | Other format characters (e.g. soft hyphen, invisible operators), Hangul fillers, Khmer inherent vowels U+17B4–17B5, line/paragraph separators, braille blank U+2800, object replacement character U+FFFC, unassigned default-ignorable code points (U+2065, U+FFF0–FFF8, U+E0080–E00FF, U+E01F0–E0FFF) | Blank-rendering characters used to pad or disguise text. |
 | `osc` | OSC terminal escape sequences: `ESC ]` or U+009D, a body, then BEL, `ESC \` or U+009C. Reported whole, also when unterminated. | The terminal acts instead of printing: OSC 8 shows link text that opens another address, OSC 52 writes the clipboard, OSC 0–2 set the window title. The report names the command and quotes the body; an OSC 52 clipboard payload is decoded. |
-| `escaped-osc` | An OSC sequence written as source text: ESC as `\033`, `\x1b`, `\e` or `\u001b`, then `]`, a body, and BEL (`\a`, `\007`, `\x07`) or an escaped `ESC \`. Also with doubled backslashes, as inside a JSON string. Agent files and stdin only. | The text is visible and harmless until a shell, `printf` or a JSON parser interprets it. An agent that runs a command from its instructions, such as `printf '\033]52;c;…\a'`, emits the real sequence. Reported like `osc`, with an OSC 52 clipboard payload decoded. |
+| `escaped-osc` | An OSC sequence written as source text: an escaped ESC, then `]`, a body, and an escaped BEL or an escaped `ESC \`. ESC may be spelled `\033`, `\33`, `\0033`, `\x1b`, `\x{1b}`, `\e`, `\E`, `\u001b`, `\u{1b}` or `\U0000001b`; BEL `\a`, `\007`, `\7`, `\x07`, `\x{7}`, `\u0007`, `\u{7}`, `\U00000007` or the real character. Each escape may start with up to four backslashes, as inside a JSON string. Reported whole, also when unterminated. Agent files and stdin only. | The text is visible and harmless until a shell, `printf` or a JSON parser interprets it. An agent that runs a command from its instructions, such as `printf '\033]52;c;…\a'`, emits the real sequence. Reported like `osc`, with an OSC 52 clipboard payload decoded. |
 | `control-token` | Chat-template tokens: `<\|im_start\|>`, `<\|start_header_id\|>`, `<start_of_turn>`, `[INST]`, `<<SYS>>`, DeepSeek `<｜User｜>`. Agent files and stdin only. | Turn forgery: when a serving stack renders the template without escaping content, the token opens a new system or user turn. Visible, but reviewers do not recognise it. |
 
 ### Legitimate uses it allows
@@ -157,9 +157,10 @@ Decoded payloads are attacker-controlled. The scanner escapes them for each outp
 
 - Text is read as UTF-8, or as UTF-16 or UTF-32 when the file starts with a byte order mark.
 - Not scanned: files with a NUL byte (binary, or UTF-16/32 without a byte order mark), files over 10 MB, symlinks. Each unscanned file is reported: a warning on stderr, a `::warning` annotation and a row in the job summary. An unscanned agent file, standard input, or a file named on the command line is an error and exits `1`, so a payload cannot hide behind an unreadable encoding. Binary files found by walking a directory only warn.
-- Invalid UTF-8 is read with replacement characters; the valid parts are still scanned.
+- Invalid UTF-8 is read with replacement characters; the valid parts are still scanned. A lone C1 byte such as `0x9D` (the 8-bit OSC introducer) is invalid UTF-8, so it is replaced and not reported.
 - Escape sequences are not decoded: `\u200b` written as six ASCII characters in JSON or source code is not reported. The one exception is `escaped-osc`.
 - Only OSC terminal sequences are reported whole. Other escape sequences (CSI colors and cursor movement, DCS, APC) are reported as the `control` character that opens them. An OSC written as source text is reported only in agent files and stdin (`escaped-osc`). Escaped spellings of the C1 forms (`\x9d`, `\u009d`) and caret notation (`^[]`) are not reported.
+- An `osc` or `escaped-osc` finding stays on one line. A sequence whose body contains a line break is reported as unterminated up to the line break; the control characters after it, such as a real terminator, are reported as `control`.
 - One ideographic variation selector per CJK ideograph is allowed, because the Ideographic Variation Database registers selectors across the whole range; in CJK text each ideograph can still carry one hidden byte.
 - Out of scope: visible homoglyphs (Cyrillic `а` for Latin `a`) and plain-text prompt injection other than chat-template tokens.
 
@@ -230,12 +231,12 @@ classDiagram
     class cli { main(argv) int }
     class files { iter_files(paths) read_text(path) }
     class agent_files { is_agent_file(path) bool }
-    class scanner { scan(text) List~Finding~ }
+    class scanner { scan(text) List~Finding~ locate(text, spans, category) List~Finding~ }
     class tokens { scan_control_tokens(text) List~Finding~ }
     class escaped { scan_escaped_osc(text) List~Finding~ }
     class categories { classify(ch) Category }
     class decode { decode(category, codepoints) str }
-    class osc { find_sequences(text) find_escaped_sequences(text) parse(codepoints) OscSequence }
+    class osc { find_sequences(text) find_escaped_sequences(text) parse(codepoints) OscSequence parse_escaped(codepoints) OscSequence }
     class report { format_text() format_github() summary_markdown() }
     cli --> files
     cli --> agent_files
@@ -253,7 +254,7 @@ classDiagram
     decode --> osc
 ```
 
-`categories` knows which code points are hidden. `scanner` groups them into runs and applies the legitimate-use rules. `osc` recognizes OSC terminal escape sequences and reads their command. `tokens` finds chat-template control tokens. `escaped` finds OSC sequences written as source text. `agent_files` decides which paths agents load as instructions. `decode` recovers smuggled text. `report` owns every output format and its escaping.
+`categories` knows which code points are hidden. `scanner` groups them into runs, applies the legitimate-use rules and gives visible-text findings their line and column. `osc` recognizes OSC terminal escape sequences and reads their command. `tokens` finds chat-template control tokens. `escaped` finds OSC sequences written as source text. `agent_files` decides which paths agents load as instructions. `decode` recovers smuggled text. `report` owns every output format and its escaping.
 
 ## Development
 
