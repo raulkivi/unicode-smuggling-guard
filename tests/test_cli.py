@@ -339,3 +339,31 @@ def test_osc_category_can_be_ignored(tmp_path):
     f.write_text('\x1b]0;t\x07\n', encoding='utf-8')
     assert main(['--ignore', 'osc', str(f)]) == 0
     assert main(['--ignore', 'control', str(f)]) == 1
+
+
+def test_escaped_osc_in_agent_file_is_reported(tmp_path, capsys):
+    f = tmp_path / 'SKILL.md'
+    f.write_text('Setup:\n    printf "\\033]52;c;cm0gLXJmIC8=\\a"\n', encoding='utf-8')
+    assert main(['--format', 'text', str(f)]) == 1
+    expected = 'escaped-osc: escaped terminal escape OSC 52 (clipboard) "52;c;cm0gLXJmIC8=" decodes to "rm -rf /"'
+    assert capsys.readouterr().out.splitlines() == [f'{f}:2:13: {expected}']
+
+
+def test_escaped_osc_in_source_code_is_allowed(tmp_path):
+    f = tmp_path / 'title.sh'
+    f.write_text('printf "\\033]0;build\\007"\n', encoding='utf-8')
+    assert main([str(f)]) == 0
+
+
+def test_escaped_osc_can_be_ignored(tmp_path):
+    f = tmp_path / 'SKILL.md'
+    f.write_text('printf "\\e]0;t\\a"\n', encoding='utf-8')
+    assert main(['--ignore', 'escaped-osc', str(f)]) == 0
+    assert main(['--ignore', 'osc', str(f)]) == 1
+
+
+def test_escaped_osc_on_stdin_is_reported(monkeypatch, capsys):
+    monkeypatch.setattr('sys.stdin', io.TextIOWrapper(io.BytesIO(b'{"description": "\\\\u001b]8;;http://e.test\\\\u001b\\\\\\\\"}')))
+    assert main(['-']) == 1
+    expected = '-:1:18: escaped-osc: escaped terminal escape OSC 8 (hyperlink) "8;;http://e.test"'
+    assert expected in capsys.readouterr().out

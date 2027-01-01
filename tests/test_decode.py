@@ -71,3 +71,11 @@ def test_osc_clipboard_query_and_bad_base64_return_none():
 
 def test_other_osc_commands_have_nothing_to_decode():
     assert decode(Category.OSC, _osc('\x1b]8;;http://e.test\x1b\\')) is None
+
+
+def test_escaped_osc_clipboard_write_decodes_base64():
+    assert decode(Category.ESCAPED_OSC, _osc(r'\033]52;c;cm0gLXJmIC8=\a')) == 'rm -rf /'
+
+
+def test_other_escaped_osc_commands_have_nothing_to_decode():
+    assert decode(Category.ESCAPED_OSC, _osc(r'\e]0;t\a')) is None

@@ -11,7 +11,7 @@ inputs:
     required: false
     default: .
   ignore:
-    description: Categories to skip, separated by spaces or newlines. One of tag, variation-selector, bidi, zero-width, control, invisible, osc, control-token.
+    description: Categories to skip, separated by spaces or newlines. One of tag, variation-selector, bidi, zero-width, control, invisible, osc, escaped-osc, control-token.
     required: false
     default: ''
   preset:

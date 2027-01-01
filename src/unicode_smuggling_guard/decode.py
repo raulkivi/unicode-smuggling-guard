@@ -36,9 +36,8 @@ def _decode_variation_selectors(codepoints: Sequence[int]) -> str | None:
         return None
 
 
-def _decode_osc_clipboard(codepoints: Sequence[int]) -> str | None:
+def _decode_osc_clipboard(sequence: osc.OscSequence) -> str | None:
     """The text an OSC 52 sequence puts on the clipboard: its third field, in base64."""
-    sequence = osc.parse(codepoints)
     fields = sequence.body.split(';')
     if sequence.command != osc.CLIPBOARD or len(fields) != 3:
         return None
@@ -51,7 +50,8 @@ def _decode_osc_clipboard(codepoints: Sequence[int]) -> str | None:
 _DECODERS = {
     Category.TAG: _decode_tags,
     Category.VARIATION_SELECTOR: _decode_variation_selectors,
-    Category.OSC: _decode_osc_clipboard,
+    Category.OSC: lambda codepoints: _decode_osc_clipboard(osc.parse(codepoints)),
+    Category.ESCAPED_OSC: lambda codepoints: _decode_osc_clipboard(osc.parse_escaped(codepoints)),
 }
 
 

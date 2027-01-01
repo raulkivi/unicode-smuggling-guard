@@ -7,6 +7,7 @@ from hypothesis import strategies as st
 
 from unicode_smuggling_guard.categories import Category, classify
 from unicode_smuggling_guard.decode import decode
+from unicode_smuggling_guard.escaped import scan_escaped_osc
 from unicode_smuggling_guard.report import describe, format_github, format_text, summary_markdown
 from unicode_smuggling_guard.scanner import Finding, scan
 from unicode_smuggling_guard.tokens import scan_control_tokens
@@ -115,6 +116,25 @@ def test_osc_sequence_is_found_whole(prefix, introducer, body, terminator):
 @given(st.text(alphabet=st.sampled_from('\x1b]\x9d\x9c\x07\\;052ab\n')))
 def test_osc_output_is_single_line_and_printable(text):
     for finding in scan(text):
+        assert format_text('a.md', finding).isprintable()
+        assert format_github('a.md', finding).isprintable()
+
+
+ESCAPED_OSC_TEXT = st.text(alphabet=st.sampled_from('\\e]x1b037a;52u{}\n '))
+
+
+@given(st.text() | ESCAPED_OSC_TEXT)
+def test_escaped_osc_points_at_the_text_it_reports(text):
+    for finding in scan_escaped_osc(text):
+        sequence = ''.join(map(chr, finding.codepoints))
+        line = text.split('\n')[finding.line - 1]
+        assert line[finding.column - 1:finding.column - 1 + len(sequence)] == sequence
+
+
+@given(st.text() | ESCAPED_OSC_TEXT)
+def test_escaped_osc_output_is_single_line_and_printable(text):
+    for finding in scan_escaped_osc(text):
+        assert describe(finding).startswith('escaped-osc: ')
         assert format_text('a.md', finding).isprintable()
         assert format_github('a.md', finding).isprintable()
 

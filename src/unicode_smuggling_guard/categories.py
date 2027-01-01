@@ -16,6 +16,7 @@ class Category(enum.Enum):
     CONTROL = 'control'
     INVISIBLE = 'invisible'
     OSC = 'osc'
+    ESCAPED_OSC = 'escaped-osc'
     CONTROL_TOKEN = 'control-token'  # noqa: S105 - a category name, not a credential
 
 

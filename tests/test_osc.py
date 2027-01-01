@@ -1,6 +1,8 @@
 """Recognizing OSC terminal escape sequences and reading their command."""
 
-from unicode_smuggling_guard.osc import find_sequences, parse
+import pytest
+
+from unicode_smuggling_guard.osc import find_escaped_sequences, find_sequences, parse, parse_escaped
 
 
 def _cps(text):
@@ -63,3 +65,71 @@ def test_parse_body_without_a_number_has_no_command():
 
 def test_parse_huge_command_number_is_not_a_command():
     assert parse(_cps('\x1b]' + '9' * 5000 + '\x07')).command is None
+
+
+def _escaped_spans(text):
+    return list(find_escaped_sequences(text))
+
+
+@pytest.mark.parametrize('escape', [
+    r'\033', r'\33', r'\0033', r'\x1b', r'\x1B', r'\e', r'\E', r'\u001b', r'\u001B', r'\U0000001b', r'\u{1b}',
+    r'\x{1B}', r'\\033', r'\\x1b', r'\\u001b',
+])
+def test_finds_escaped_sequence_for_each_spelling_of_escape(escape):
+    text = 'printf "' + escape + r']0;t\a"'
+    assert _escaped_spans(text) == [(8, len(text) - 1)]
+
+
+@pytest.mark.parametrize('bel', [r'\a', r'\007', r'\7', r'\x07', r'\u0007', r'\\a', r'\\x07', '\x07'])
+def test_escaped_sequence_ends_at_each_spelling_of_bel(bel):
+    text = r'\e]0;t' + bel + 'x'
+    assert _escaped_spans(text) == [(0, len(text) - 1)]
+
+
+@pytest.mark.parametrize('terminator', [r'\e\\', r'\033\\', r'\x1b\\', r'\e\\\\', r'\x1b\x5c', r'\033\134'])
+def test_escaped_sequence_ends_at_escaped_string_terminator(terminator):
+    text = r'\e]8;;http://e.test' + terminator + 'x'
+    assert _escaped_spans(text) == [(0, len(text) - 1)]
+
+
+def test_finds_each_of_two_escaped_sequences_on_a_line():
+    text = r'\e]8;;http://e.test\e\\docs\e]8;;\e\\'
+    assert _escaped_spans(text) == [(0, 23), (27, 37)]
+
+
+def test_unterminated_escaped_sequence_ends_at_the_line_break():
+    assert _escaped_spans('\\e]0;a\nb') == [(0, 6)]
+
+
+def test_unterminated_escaped_sequence_ends_where_another_escape_aborts_it():
+    assert _escaped_spans(r'\e]0;a\e[0m') == [(0, 6)]
+
+
+@pytest.mark.parametrize('text', [
+    r'\e[31mred\e[0m',  # CSI
+    r'\x1b\]',  # a regex for the introducer, not the introducer
+    r'\0331]',  # octal 331, not ESC
+    r'\x1bc]',  # hex 1bc
+    r'\u001b1]',
+    r'\end]',
+    'e]0;t',
+    '\x1b]0;t\x07',  # the real sequence is the scanner's finding
+])
+def test_not_an_escaped_osc(text):
+    assert _escaped_spans(text) == []
+
+
+def test_parse_escaped_reads_command_number_and_body():
+    sequence = parse_escaped(_cps(r'\033]8;;http://e.test\033\\'))
+    assert (sequence.command, sequence.body, sequence.terminated) == (8, '8;;http://e.test', True)
+    assert sequence.name == 'hyperlink'
+
+
+def test_parse_escaped_bel_terminated():
+    sequence = parse_escaped(_cps(r'\\x1b]52;c;Zm9v\\x07'))
+    assert (sequence.command, sequence.body, sequence.terminated) == (52, '52;c;Zm9v', True)
+
+
+def test_parse_escaped_unterminated():
+    sequence = parse_escaped(_cps(r'\e]0;a'))
+    assert (sequence.command, sequence.body, sequence.terminated) == (0, '0;a', False)

@@ -15,6 +15,19 @@ from dataclasses import dataclass
 _SEQUENCE = re.compile(r'(?:\x1b\]|\x9d)[^\x07\x18\x1a\x1b\x9c\r\n]*(?:\x07|\x1b\\|\x9c)?')
 _INTRODUCER = re.compile(r'\x1b\]|\x9d')
 _TERMINATOR = re.compile(r'(?:\x07|\x1b\\|\x9c)\Z')
+
+# The same sequence written as source text, which a shell, printf or a JSON parser
+# turns into the real one: ESC as \033, \x1b, \e or \u001b, BEL as \a, \007 or \x07,
+# and ESC \ as an escaped ESC and one to four backslashes. Up to four backslashes may
+# open an escape (\\033 inside a JSON string); the bound keeps matching linear.
+_ESC = r'\\{1,4}(?:0{0,2}33|x1[bB]|x\{0*1[bB]\}|u001[bB]|u\{0*1[bB]\}|U0000001[bB]|[eE])'
+_BEL = r'(?:\\{1,4}(?:0{0,2}7(?![0-7])|x07|x\{0*7\}|u0007|u\{0*7\}|U00000007|a)|\x07)'
+_ST = _ESC + r'(?:\\{1,4}(?:x5[cC]|0{0,2}134|u005[cC])|\\{1,4})'
+_ESCAPED_INTRODUCER = re.compile(_ESC + r'\]')
+_ESCAPED_TERMINATOR = re.compile(f'(?:{_BEL}|{_ST})\\Z')
+_ESCAPED_SEQUENCE = re.compile(
+    f'{_ESC}\\](?:(?!{_ESC}|{_BEL})[^\\x18\\x1a\\x1b\\x9c\\r\\n])*(?:{_BEL}|{_ST})?'
+)
 # Real command numbers have at most four digits; longer digit strings are just body text.
 _COMMAND = re.compile(r'[0-9]{1,4}(?![0-9])')
 
@@ -56,10 +69,24 @@ def find_sequences(text: str) -> Iterator[tuple[int, int]]:
     return (match.span() for match in _SEQUENCE.finditer(text))
 
 
+def find_escaped_sequences(text: str) -> Iterator[tuple[int, int]]:
+    """Yield the (start, end) of every OSC sequence written as source text in *text*, in order."""
+    return (match.span() for match in _ESCAPED_SEQUENCE.finditer(text))
+
+
+def _parse(codepoints: Sequence[int], introducer: re.Pattern[str], terminator: re.Pattern[str]) -> OscSequence:
+    text = ''.join(map(chr, codepoints))
+    end = terminator.search(text)
+    body = text[introducer.match(text).end():end.start() if end else len(text)]
+    command = _COMMAND.match(body)
+    return OscSequence(int(command.group()) if command else None, body, end is not None)
+
+
 def parse(codepoints: Sequence[int]) -> OscSequence:
     """Split the code points of one sequence, as found by find_sequences."""
-    text = ''.join(map(chr, codepoints))
-    terminator = _TERMINATOR.search(text)
-    body = text[_INTRODUCER.match(text).end():terminator.start() if terminator else len(text)]
-    command = _COMMAND.match(body)
-    return OscSequence(int(command.group()) if command else None, body, terminator is not None)
+    return _parse(codepoints, _INTRODUCER, _TERMINATOR)
+
+
+def parse_escaped(codepoints: Sequence[int]) -> OscSequence:
+    """Split the code points of one sequence, as found by find_escaped_sequences."""
+    return _parse(codepoints, _ESCAPED_INTRODUCER, _ESCAPED_TERMINATOR)
