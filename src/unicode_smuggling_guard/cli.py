@@ -9,6 +9,7 @@ from collections.abc import Sequence
 from . import __version__
 from .agent_files import is_agent_file
 from .categories import Category
+from .escaped import scan_escaped_osc
 from .files import STDIN, Skipped, iter_files, read_text
 from .report import (
     NotScanned,
@@ -84,8 +85,9 @@ def _must_be_scanned(path: str, explicit: frozenset[str]) -> bool:
 def _findings(path: str, text: str) -> list[Finding]:
     findings = scan(text)
     if is_agent_file(path):
-        # Elsewhere these tokens are mostly prompt-formatting code for local models, not injection.
-        findings += scan_control_tokens(text)
+        # Elsewhere these are mostly prompt-formatting code for local models and scripts
+        # that set a terminal title, not injection.
+        findings += scan_control_tokens(text) + scan_escaped_osc(text)
     return sorted(findings, key=lambda f: (f.line, f.column))
 
 

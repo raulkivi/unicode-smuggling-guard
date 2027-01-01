@@ -241,3 +241,29 @@ def test_osc_annotation_has_its_own_title():
     line = format_github('a.md', _osc_finding('\x1b]0;t\x07'))
     assert line.startswith('::error file=a.md,line=1,col=2,title=Terminal escape (osc)::osc: ')
     assert '\x1b' not in line and '\x07' not in line
+
+
+def _escaped_osc_finding(text):
+    return Finding(1, 2, Category.ESCAPED_OSC, tuple(map(ord, text)))
+
+
+def test_escaped_osc_names_the_command_and_quotes_the_body():
+    message = describe(_escaped_osc_finding(r'\033]8;;http://e.test\033\\'))
+    assert message == 'escaped-osc: escaped terminal escape OSC 8 (hyperlink) "8;;http://e.test"'
+
+
+def test_escaped_osc_clipboard_payload_is_decoded():
+    message = describe(_escaped_osc_finding(r'\e]52;c;cm0gLXJmIC8=\a'))
+    assert message == (
+        'escaped-osc: escaped terminal escape OSC 52 (clipboard) "52;c;cm0gLXJmIC8=" decodes to "rm -rf /"'
+    )
+
+
+def test_escaped_osc_unterminated_is_marked():
+    message = describe(_escaped_osc_finding(r'\e]0;a'))
+    assert message == 'escaped-osc: unterminated escaped terminal escape OSC 0 (window title) "0;a"'
+
+
+def test_escaped_osc_annotation_has_the_terminal_escape_title():
+    line = format_github('SKILL.md', _escaped_osc_finding(r'\e]0;t\a'))
+    assert line.startswith('::error file=SKILL.md,line=1,col=2,title=Terminal escape (escaped-osc)::escaped-osc: ')

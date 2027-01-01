@@ -2,7 +2,7 @@
 
 import re
 import unicodedata
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 
 from .categories import Category, classify, is_variation_selector
@@ -17,6 +17,20 @@ class Finding:
     column: int
     category: Category
     codepoints: tuple[int, ...]
+
+
+def locate(text: str, spans: Iterable[tuple[int, int]], category: Category) -> list[Finding]:
+    """Turn the (start, end) of each piece of visible text, in order, into a finding at its line:column."""
+    findings = []
+    line, line_start, pos = 1, 0, 0
+    for start, end in spans:
+        newlines = text.count('\n', pos, start)
+        if newlines:
+            line += newlines
+            line_start = text.rfind('\n', pos, start) + 1
+        pos = start
+        findings.append(Finding(line, start - line_start + 1, category, tuple(map(ord, text[start:end]))))
+    return findings
 
 
 # The only recommended (RGI) emoji tag sequences: the England, Scotland and Wales

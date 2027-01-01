@@ -13,6 +13,7 @@ from typing import NamedTuple
 from .categories import Category
 from .decode import decode
 from .osc import parse as parse_osc
+from .osc import parse_escaped as parse_escaped_osc
 from .scanner import Finding
 
 _PAYLOAD_PREVIEW = 120
@@ -36,9 +37,17 @@ def _printable(text: str) -> str:
     return escaped if len(escaped) <= _PAYLOAD_PREVIEW else escaped[:_PAYLOAD_PREVIEW] + '\u2026'
 
 
+# How each kind of OSC finding is read, and what to call it.
+_OSC_KINDS = {
+    Category.OSC: (parse_osc, 'terminal escape OSC'),
+    Category.ESCAPED_OSC: (parse_escaped_osc, 'escaped terminal escape OSC'),
+}
+
+
 def _describe_osc(finding: Finding) -> str:
-    sequence = parse_osc(finding.codepoints)
-    found = ('' if sequence.terminated else 'unterminated ') + 'terminal escape OSC'
+    parse, kind = _OSC_KINDS[finding.category]
+    sequence = parse(finding.codepoints)
+    found = ('' if sequence.terminated else 'unterminated ') + kind
     if sequence.command is not None:
         found += f' {sequence.command}' + (f' ({sequence.name})' if sequence.name else '')
     payload = decode(finding.category, finding.codepoints)
@@ -49,7 +58,7 @@ def _describe_osc(finding: Finding) -> str:
 def describe(finding: Finding) -> str:
     """One-line explanation: category, what was found, and any decoded payload."""
     cps = finding.codepoints
-    if finding.category is Category.OSC:
+    if finding.category in _OSC_KINDS:
         return _describe_osc(finding)
     if finding.category is Category.CONTROL_TOKEN:
         return f'{finding.category.value}: chat-template token "{_printable("".join(map(chr, cps)))}"'
@@ -81,7 +90,11 @@ def _escape_command_path(path: str) -> str:
     return ''.join(c if c in '\r\n' else _escape_char(c) for c in path)
 
 
-_TITLES = {Category.CONTROL_TOKEN: 'Chat-template token', Category.OSC: 'Terminal escape'}
+_TITLES = {
+    Category.CONTROL_TOKEN: 'Chat-template token',
+    Category.OSC: 'Terminal escape',
+    Category.ESCAPED_OSC: 'Terminal escape',
+}
 
 
 def _title(category: Category) -> str:
