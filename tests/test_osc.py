@@ -133,3 +133,35 @@ def test_parse_escaped_bel_terminated():
 def test_parse_escaped_unterminated():
     sequence = parse_escaped(_cps(r'\e]0;a'))
     assert (sequence.command, sequence.body, sequence.terminated) == (0, '0;a', False)
+
+
+@pytest.mark.parametrize(('command', 'risk'), [
+    (0, 'sets the window title, which can show misleading text'),
+    (1, 'sets the icon name, which can show misleading text'),
+    (2, 'sets the window title, which can show misleading text'),
+    (4, 'changes terminal colors, which can make text invisible'),
+    (7, 'changes the working directory the terminal reports'),
+    (8, 'the visible link text can open a different address'),
+    (9, 'shows a desktop notification with text the file chooses'),
+    (10, 'changes terminal colors, which can make text invisible'),
+    (11, 'changes terminal colors, which can make text invisible'),
+    (12, 'changes terminal colors, which can make text invisible'),
+    (52, 'writes the clipboard, so the next paste can run a command'),
+    (777, 'shows a desktop notification with text the file chooses'),
+    (1337, 'runs an iTerm2 command, such as a file transfer'),
+])
+def test_each_named_command_states_its_risk(command, risk):
+    sequence = parse(_cps(f'\x1b]{command};x\x07'))
+    assert sequence.name is not None
+    assert sequence.risk == risk
+
+
+def test_unknown_command_and_missing_number_have_the_general_risk():
+    general = 'makes the terminal act instead of printing text'
+    assert parse(_cps('\x1b]999;x\x07')).risk == general
+    assert parse(_cps('\x1b]abc\x07')).risk == general
+
+
+def test_clipboard_query_risk_differs_from_clipboard_write():
+    assert parse(_cps('\x1b]52;c;?\x07')).risk == 'asks the terminal to send the clipboard contents back as input'
+    assert parse_escaped(_cps(r'\e]52;c;?\a')).risk == 'asks the terminal to send the clipboard contents back as input'

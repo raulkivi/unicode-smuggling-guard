@@ -204,37 +204,46 @@ def test_summary_escapes_control_characters_in_path():
     assert '| c\\\\nd\\\\x1b.bin | warning |' in summary
 
 
+HYPERLINK_RISK = '; risk: the visible link text can open a different address'
+CLIPBOARD_RISK = '; risk: writes the clipboard, so the next paste can run a command'
+TITLE_RISK = '; risk: sets the window title, which can show misleading text'
+GENERIC_RISK = '; risk: makes the terminal act instead of printing text'
+
+
 def _osc_finding(text):
     return Finding(1, 2, Category.OSC, tuple(map(ord, text)))
 
 
 def test_osc_names_the_command_and_quotes_the_body():
     message = describe(_osc_finding('\x1b]8;;http://e.test\x1b\\'))
-    assert message == 'osc: terminal escape OSC 8 (hyperlink) "8;;http://e.test"'
+    assert message == 'osc: terminal escape OSC 8 (hyperlink) "8;;http://e.test"' + HYPERLINK_RISK
 
 
 def test_osc_clipboard_payload_is_decoded():
     message = describe(_osc_finding('\x1b]52;c;cm0gLXJmIC8=\x07'))
-    assert message == 'osc: terminal escape OSC 52 (clipboard) "52;c;cm0gLXJmIC8=" decodes to "rm -rf /"'
+    assert message == (
+        'osc: terminal escape OSC 52 (clipboard) "52;c;cm0gLXJmIC8=" decodes to "rm -rf /"' + CLIPBOARD_RISK
+    )
 
 
 def test_osc_unknown_command_shows_only_its_number():
-    assert describe(_osc_finding('\x1b]999;x\x07')) == 'osc: terminal escape OSC 999 "999;x"'
+    assert describe(_osc_finding('\x1b]999;x\x07')) == 'osc: terminal escape OSC 999 "999;x"' + GENERIC_RISK
 
 
 def test_osc_without_a_command_number():
-    assert describe(_osc_finding('\x1b]abc\x07')) == 'osc: terminal escape OSC "abc"'
+    assert describe(_osc_finding('\x1b]abc\x07')) == 'osc: terminal escape OSC "abc"' + GENERIC_RISK
 
 
 def test_osc_unterminated_is_marked():
-    assert describe(_osc_finding('\x1b]0;a')) == 'osc: unterminated terminal escape OSC 0 (window title) "0;a"'
+    message = describe(_osc_finding('\x1b]0;a'))
+    assert message == 'osc: unterminated terminal escape OSC 0 (window title) "0;a"' + TITLE_RISK
 
 
 def test_osc_body_is_escaped_and_truncated():
     message = describe(_osc_finding('\x1b]0;a\x00' + 'x' * 500 + '\x07'))
     assert message.isprintable()
     assert '\\x00' in message
-    assert message.endswith('\u2026"')
+    assert message.endswith('\u2026"' + TITLE_RISK)
 
 
 def test_osc_annotation_has_its_own_title():
@@ -249,21 +258,35 @@ def _escaped_osc_finding(text):
 
 def test_escaped_osc_names_the_command_and_quotes_the_body():
     message = describe(_escaped_osc_finding(r'\033]8;;http://e.test\033\\'))
-    assert message == 'escaped-osc: escaped terminal escape OSC 8 (hyperlink) "8;;http://e.test"'
+    assert message == 'escaped-osc: escaped terminal escape OSC 8 (hyperlink) "8;;http://e.test"' + HYPERLINK_RISK
 
 
 def test_escaped_osc_clipboard_payload_is_decoded():
     message = describe(_escaped_osc_finding(r'\e]52;c;cm0gLXJmIC8=\a'))
     assert message == (
         'escaped-osc: escaped terminal escape OSC 52 (clipboard) "52;c;cm0gLXJmIC8=" decodes to "rm -rf /"'
+        + CLIPBOARD_RISK
     )
 
 
 def test_escaped_osc_unterminated_is_marked():
     message = describe(_escaped_osc_finding(r'\e]0;a'))
-    assert message == 'escaped-osc: unterminated escaped terminal escape OSC 0 (window title) "0;a"'
+    assert message == 'escaped-osc: unterminated escaped terminal escape OSC 0 (window title) "0;a"' + TITLE_RISK
 
 
 def test_escaped_osc_annotation_has_the_terminal_escape_title():
     line = format_github('SKILL.md', _escaped_osc_finding(r'\e]0;t\a'))
     assert line.startswith('::error file=SKILL.md,line=1,col=2,title=Terminal escape (escaped-osc)::escaped-osc: ')
+
+
+def test_osc_clipboard_query_has_its_own_risk():
+    message = describe(_osc_finding('\x1b]52;c;?\x07'))
+    assert message == (
+        'osc: terminal escape OSC 52 (clipboard) "52;c;?"'
+        '; risk: asks the terminal to send the clipboard contents back as input'
+    )
+
+
+def test_osc_risk_follows_a_truncated_body():
+    message = describe(_osc_finding('\x1b]8;;http://e.test/' + 'x' * 500 + '\x07'))
+    assert message.endswith('\u2026"' + HYPERLINK_RISK)

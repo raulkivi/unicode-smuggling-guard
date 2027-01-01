@@ -31,20 +31,27 @@ _ESCAPED_SEQUENCE = re.compile(
 # Real command numbers have at most four digits; longer digit strings are just body text.
 _COMMAND = re.compile(r'[0-9]{1,4}(?![0-9])')
 
-_NAMES = {
-    0: 'window title',
-    1: 'icon name',
-    2: 'window title',
-    4: 'color palette',
-    7: 'working directory',
-    8: 'hyperlink',
-    9: 'notification',
-    10: 'text color',
-    11: 'background color',
-    12: 'cursor color',
-    52: 'clipboard',
-    777: 'notification',
-    1337: 'iTerm2 command',
+_TITLE_RISK = 'sets the window title, which can show misleading text'
+_COLOR_RISK = 'changes terminal colors, which can make text invisible'
+_NOTIFICATION_RISK = 'shows a desktop notification with text the file chooses'
+_GENERAL_RISK = 'makes the terminal act instead of printing text'
+_CLIPBOARD_QUERY_RISK = 'asks the terminal to send the clipboard contents back as input'
+
+# Command number: what it is called, and what it lets a file do to the reader's terminal.
+_COMMANDS = {
+    0: ('window title', _TITLE_RISK),
+    1: ('icon name', 'sets the icon name, which can show misleading text'),
+    2: ('window title', _TITLE_RISK),
+    4: ('color palette', _COLOR_RISK),
+    7: ('working directory', 'changes the working directory the terminal reports'),
+    8: ('hyperlink', 'the visible link text can open a different address'),
+    9: ('notification', _NOTIFICATION_RISK),
+    10: ('text color', _COLOR_RISK),
+    11: ('background color', _COLOR_RISK),
+    12: ('cursor color', _COLOR_RISK),
+    52: ('clipboard', 'writes the clipboard, so the next paste can run a command'),
+    777: ('notification', _NOTIFICATION_RISK),
+    1337: ('iTerm2 command', 'runs an iTerm2 command, such as a file transfer'),
 }
 
 CLIPBOARD = 52
@@ -61,7 +68,14 @@ class OscSequence:
     @property
     def name(self) -> str | None:
         """What the command does, for the ones that matter to a reviewer."""
-        return _NAMES.get(self.command)
+        return _COMMANDS.get(self.command, (None, _GENERAL_RISK))[0]
+
+    @property
+    def risk(self) -> str:
+        """What the sequence lets a file do to the reader's terminal."""
+        if self.command == CLIPBOARD and self.body.endswith(';?'):
+            return _CLIPBOARD_QUERY_RISK
+        return _COMMANDS.get(self.command, (None, _GENERAL_RISK))[1]
 
 
 def find_sequences(text: str) -> Iterator[tuple[int, int]]:

@@ -128,9 +128,30 @@ npx @modelcontextprotocol/inspector --cli node build/index.js --method tools/lis
 | `zero-width` | U+200B–200D, U+2060, U+FEFF, U+180E | Splits keywords to dodge filters and review; hides watermarks. |
 | `control` | C0/C1 controls except tab, LF, CR, form feed | Terminal escape injection (colors, cursor movement, erasing text), invisible bytes. |
 | `invisible` | Other format characters (e.g. soft hyphen, invisible operators), Hangul fillers, Khmer inherent vowels U+17B4–17B5, line/paragraph separators, braille blank U+2800, object replacement character U+FFFC, unassigned default-ignorable code points (U+2065, U+FFF0–FFF8, U+E0080–E00FF, U+E01F0–E0FFF) | Blank-rendering characters used to pad or disguise text. |
-| `osc` | OSC terminal escape sequences: `ESC ]` or U+009D, a body, then BEL, `ESC \` or U+009C. Reported whole, also when unterminated. | The terminal acts instead of printing: OSC 8 shows link text that opens another address, OSC 52 writes the clipboard, OSC 0–2 set the window title. The report names the command and quotes the body; an OSC 52 clipboard payload is decoded. |
+| `osc` | OSC terminal escape sequences: `ESC ]` or U+009D, a body, then BEL, `ESC \` or U+009C. Reported whole, also when unterminated. | The terminal acts instead of printing: OSC 8 shows link text that opens another address, OSC 52 writes the clipboard, OSC 0–2 set the window title. The report names the command, quotes the body, decodes an OSC 52 clipboard payload and states the risk. |
 | `escaped-osc` | An OSC sequence written as source text: an escaped ESC, then `]`, a body, and an escaped BEL or an escaped `ESC \`. ESC may be spelled `\033`, `\33`, `\0033`, `\x1b`, `\x{1b}`, `\e`, `\E`, `\u001b`, `\u{1b}` or `\U0000001b`; BEL `\a`, `\007`, `\7`, `\x07`, `\x{7}`, `\u0007`, `\u{7}`, `\U00000007` or the real character. Each escape may start with up to four backslashes, as inside a JSON string. Reported whole, also when unterminated. Agent files and stdin only. | The text is visible and harmless until a shell, `printf` or a JSON parser interprets it. An agent that runs a command from its instructions, such as `printf '\033]52;c;…\a'`, emits the real sequence. Reported like `osc`, with an OSC 52 clipboard payload decoded. |
 | `control-token` | Chat-template tokens: `<\|im_start\|>`, `<\|start_header_id\|>`, `<start_of_turn>`, `[INST]`, `<<SYS>>`, DeepSeek `<｜User｜>`. Agent files and stdin only. | Turn forgery: when a serving stack renders the template without escaping content, the token opens a new system or user turn. Visible, but reviewers do not recognise it. |
+
+### How OSC findings read
+
+```text
+SKILL.md:2:1: osc: terminal escape OSC 52 (clipboard) "52;c;cm0gLXJmIC8=" decodes to "rm -rf /"; risk: writes the clipboard, so the next paste can run a command
+```
+
+After the category come the command number and its name, the body as written, the decoded payload for OSC 52, and the risk. `unterminated` marks a sequence with no terminator on its line; `escaped` marks one written as source text.
+
+| OSC | Name | Risk stated in the finding |
+|---|---|---|
+| 0, 2 | window title | sets the window title, which can show misleading text |
+| 1 | icon name | sets the icon name, which can show misleading text |
+| 4 | color palette | changes terminal colors, which can make text invisible |
+| 7 | working directory | changes the working directory the terminal reports |
+| 8 | hyperlink | the visible link text can open a different address |
+| 9, 777 | notification | shows a desktop notification with text the file chooses |
+| 10, 11, 12 | text, background, cursor color | changes terminal colors, which can make text invisible |
+| 52 | clipboard | writes the clipboard, so the next paste can run a command; for a query (`52;c;?`): asks the terminal to send the clipboard contents back as input |
+| 1337 | iTerm2 command | runs an iTerm2 command, such as a file transfer |
+| any other, or none | | makes the terminal act instead of printing text |
 
 ### Legitimate uses it allows
 
