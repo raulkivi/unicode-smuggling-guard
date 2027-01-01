@@ -1,4 +1,4 @@
-"""Finds runs of hidden characters in text, skipping their legitimate uses."""
+"""Finds runs of hidden characters and terminal escape sequences in text, skipping legitimate uses."""
 
 import re
 import unicodedata
@@ -6,11 +6,12 @@ from collections.abc import Iterator
 from dataclasses import dataclass
 
 from .categories import Category, classify, is_variation_selector
+from .osc import find_sequences
 
 
 @dataclass(frozen=True)
 class Finding:
-    """A run of same-category hidden characters starting at line:column (1-based)."""
+    """A run of same-category hidden characters, or one whole OSC sequence, starting at line:column (1-based)."""
 
     line: int
     column: int
@@ -160,15 +161,22 @@ def _suspicious(text: str, i: int, allowed_tags: frozenset[int]) -> Category | N
     return category
 
 
+def _osc_indices(text: str) -> tuple[frozenset[int], frozenset[int]]:
+    """Where each OSC sequence starts, and every index that lies inside one."""
+    spans = list(find_sequences(text))
+    return frozenset(start for start, _ in spans), frozenset(i for span in spans for i in range(*span))
+
+
 def _runs(text: str) -> Iterator[Finding]:
     allowed_tags = _flag_tag_indices(text)
+    osc_starts, in_osc = _osc_indices(text)
     line, column = 1, 0
     start: tuple[int, int, Category] | None = None
     codepoints: list[int] = []
     for i, ch in enumerate(text):
         column += 1
-        category = _suspicious(text, i, allowed_tags)
-        if start is not None and category is start[2]:
+        category = Category.OSC if i in in_osc else _suspicious(text, i, allowed_tags)
+        if start is not None and category is start[2] and i not in osc_starts:
             codepoints.append(ord(ch))
         else:
             if start is not None:
@@ -182,7 +190,7 @@ def _runs(text: str) -> Iterator[Finding]:
 
 
 def scan(text: str) -> list[Finding]:
-    """Return every run of hidden characters in *text*, in order."""
+    """Return every run of hidden characters and every OSC sequence in *text*, in order."""
     if text.isascii() and _ASCII_SUSPICIOUS.isdisjoint(text):
         return []
     return list(_runs(text))

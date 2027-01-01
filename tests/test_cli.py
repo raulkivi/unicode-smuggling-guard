@@ -321,3 +321,21 @@ def test_unencodable_file_name_does_not_crash_on_cp1252(tmp_path, strict_cp1252)
     output = strict_cp1252()
     assert main([str(f)]) == 1
     assert '\\u4e00.md:1:2: bidi' in output('stdout')
+
+
+def test_osc_sequence_is_reported_once_with_its_payload(tmp_path, capsys):
+    f = tmp_path / 'a.md'
+    f.write_text('see \x1b]8;;http://e.test\x1b\\docs\x1b]8;;\x1b\\\n', encoding='utf-8')
+    assert main(['--format', 'text', str(f)]) == 1
+    out = capsys.readouterr().out.splitlines()
+    assert out == [
+        f'{f}:1:5: osc: terminal escape OSC 8 (hyperlink) "8;;http://e.test"',
+        f'{f}:1:29: osc: terminal escape OSC 8 (hyperlink) "8;;"',
+    ]
+
+
+def test_osc_category_can_be_ignored(tmp_path):
+    f = tmp_path / 'a.md'
+    f.write_text('\x1b]0;t\x07\n', encoding='utf-8')
+    assert main(['--ignore', 'osc', str(f)]) == 0
+    assert main(['--ignore', 'control', str(f)]) == 1

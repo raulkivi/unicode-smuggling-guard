@@ -271,3 +271,45 @@ def test_unassigned_tag_plane_default_ignorables_are_reported():
     findings = scan('a\U000E0080\U000E01F0\U000E0FFF b')
     assert findings
     assert {f.category for f in findings} == {Category.INVISIBLE}
+
+
+def _osc(line, column, text):
+    return Finding(line, column, Category.OSC, tuple(map(ord, text)))
+
+
+def test_osc_sequence_is_one_finding_with_its_body():
+    link = '\x1b]8;;http://e.test\x1b\\'
+    assert scan('a' + link + 'b') == [_osc(1, 2, link)]
+
+
+def test_osc_sequence_ended_by_bel():
+    assert scan('\x1b]52;c;Zm9v\x07') == [_osc(1, 1, '\x1b]52;c;Zm9v\x07')]
+
+
+def test_osc_sequence_in_c1_form():
+    assert scan('a\x9d0;t\x9cb') == [_osc(1, 2, '\x9d0;t\x9c')]
+
+
+def test_adjacent_osc_sequences_are_separate_findings():
+    assert scan('\x1b]0;a\x07\x1b]0;b\x07') == [_osc(1, 1, '\x1b]0;a\x07'), _osc(1, 7, '\x1b]0;b\x07')]
+
+
+def test_unterminated_osc_runs_to_the_end_of_the_line():
+    assert scan('x\x1b]0;a\n\u200b') == [_osc(1, 2, '\x1b]0;a'), Finding(2, 1, Category.ZERO_WIDTH, (0x200B,))]
+
+
+def test_escape_that_aborts_an_osc_is_still_a_control():
+    assert scan('\x1b]0;a\x1b[0m') == [_osc(1, 1, '\x1b]0;a'), Finding(1, 6, Category.CONTROL, (0x1B,))]
+
+
+def test_osc_ends_a_run_of_controls_before_it():
+    assert scan('\x00\x1b]0;t\x07') == [Finding(1, 1, Category.CONTROL, (0,)), _osc(1, 2, '\x1b]0;t\x07')]
+
+
+def test_control_after_an_osc_is_a_separate_finding():
+    assert scan('\x1b]0;t\x07\x07') == [_osc(1, 1, '\x1b]0;t\x07'), Finding(1, 7, Category.CONTROL, (7,))]
+
+
+def test_other_escape_sequences_stay_controls():
+    assert scan('\x1b[31m') == [Finding(1, 1, Category.CONTROL, (0x1B,))]
+    assert scan('a\x1b') == [Finding(1, 2, Category.CONTROL, (0x1B,))]

@@ -52,3 +52,22 @@ def test_mongolian_free_variation_selectors_carry_no_bytes():
 
 def test_run_mixing_mongolian_and_byte_selectors_returns_none():
     assert decode(Category.VARIATION_SELECTOR, _vs_bytes(b'hi') + (0x180B,)) is None
+
+
+def _osc(text):
+    return tuple(map(ord, text))
+
+
+def test_osc_clipboard_write_decodes_base64():
+    assert decode(Category.OSC, _osc('\x1b]52;c;cm0gLXJmIC8=\x07')) == 'rm -rf /'
+
+
+def test_osc_clipboard_query_and_bad_base64_return_none():
+    assert decode(Category.OSC, _osc('\x1b]52;c;?\x07')) is None
+    assert decode(Category.OSC, _osc('\x1b]52;c;not base64!\x07')) is None
+    assert decode(Category.OSC, _osc('\x1b]52;c;//4=\x07')) is None
+    assert decode(Category.OSC, _osc('\x1b]52\x07')) is None
+
+
+def test_other_osc_commands_have_nothing_to_decode():
+    assert decode(Category.OSC, _osc('\x1b]8;;http://e.test\x1b\\')) is None

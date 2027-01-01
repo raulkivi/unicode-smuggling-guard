@@ -1,12 +1,21 @@
 # Changelog
 
-Last changed: 2026-11-19 · Source: <https://github.com/raulkivi/unicode-smuggling-guard>
+Last changed: 2027-01-01 · Source: <https://github.com/raulkivi/unicode-smuggling-guard>
 
 All notable changes to this project are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
+
+### Added
+- New category `osc`: an OSC terminal escape sequence (`ESC ]` or U+009D, a body, then BEL, `ESC \` or U+009C) is reported as one finding that names the command and quotes its body, for example `osc: terminal escape OSC 8 (hyperlink) "8;;http://example.test"`. An OSC 52 clipboard payload is decoded from base64. An unterminated sequence is reported up to the end of its line.
+
+### Changed
+- The escape and terminator characters of an OSC sequence are reported as one `osc` finding instead of separate `control` findings. `--ignore control` no longer hides them; add `--ignore osc` to skip them.
+
+### Security
+- GitHub annotations and the job summary escape control and format characters in file names, as text output already did. Before, a file named with terminal escape sequences reached the workflow log unescaped, and a newline in a file name could break the job summary table. CR and LF in annotation file names stay percent-encoded.
 
 ## [1.4.0] - 2026-11-19
 

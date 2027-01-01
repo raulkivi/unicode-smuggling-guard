@@ -1,7 +1,10 @@
-"""Recovers the text an attacker encoded into a run of hidden characters."""
+"""Recovers the text an attacker encoded into a run of hidden characters or an OSC sequence."""
 
+import base64
+import binascii
 from collections.abc import Sequence
 
+from . import osc
 from .categories import Category
 
 _TAG_BASE = 0xE0000
@@ -33,9 +36,22 @@ def _decode_variation_selectors(codepoints: Sequence[int]) -> str | None:
         return None
 
 
+def _decode_osc_clipboard(codepoints: Sequence[int]) -> str | None:
+    """The text an OSC 52 sequence puts on the clipboard: its third field, in base64."""
+    sequence = osc.parse(codepoints)
+    fields = sequence.body.split(';')
+    if sequence.command != osc.CLIPBOARD or len(fields) != 3:
+        return None
+    try:
+        return base64.b64decode(fields[2], validate=True).decode('utf-8')
+    except (binascii.Error, UnicodeDecodeError):
+        return None
+
+
 _DECODERS = {
     Category.TAG: _decode_tags,
     Category.VARIATION_SELECTOR: _decode_variation_selectors,
+    Category.OSC: _decode_osc_clipboard,
 }
 
 

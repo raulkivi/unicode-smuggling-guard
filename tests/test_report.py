@@ -178,3 +178,66 @@ def test_escape_path_uses_unicode_escapes_for_non_printable():
 
 def test_github_format_path_is_unchanged_for_plain_path():
     assert format_github('docs/a.md', ZWSP).startswith('::error file=docs/a.md,line=1,col=4,')
+
+
+def test_github_format_escapes_terminal_escape_in_path():
+    line = format_github('x\x1b]0;t\x07.md', ZWSP)
+    assert line.startswith('::error file=x\\x1b]0;t\\x07.md,')
+    assert '\x1b' not in line and '\x07' not in line
+
+
+def test_github_format_keeps_line_breaks_in_path_percent_encoded():
+    # GitHub decodes %0A, so the annotation still names the real file.
+    assert format_github('a\nb.md', ZWSP).startswith('::error file=a%0Ab.md,')
+
+
+def test_not_scanned_github_annotation_escapes_terminal_escape_in_path():
+    line = format_not_scanned_github(NotScanned('x\x1b[31m.bin', 'contains NUL bytes', fatal=False))
+    assert line == '::warning file=x\\x1b[31m.bin,title=Not scanned::x\\x1b[31m.bin: contains NUL bytes'
+
+
+def test_summary_escapes_control_characters_in_path():
+    # A raw newline would end the table row and let a file name inject Markdown.
+    summary = summary_markdown([('a\nb\x1b.md', ZWSP)], [NotScanned('c\nd\x1b.bin', 'r', fatal=False)])
+    assert '\x1b' not in summary
+    assert '| a\\\\nb\\\\x1b.md | 1:4 |' in summary
+    assert '| c\\\\nd\\\\x1b.bin | warning |' in summary
+
+
+def _osc_finding(text):
+    return Finding(1, 2, Category.OSC, tuple(map(ord, text)))
+
+
+def test_osc_names_the_command_and_quotes_the_body():
+    message = describe(_osc_finding('\x1b]8;;http://e.test\x1b\\'))
+    assert message == 'osc: terminal escape OSC 8 (hyperlink) "8;;http://e.test"'
+
+
+def test_osc_clipboard_payload_is_decoded():
+    message = describe(_osc_finding('\x1b]52;c;cm0gLXJmIC8=\x07'))
+    assert message == 'osc: terminal escape OSC 52 (clipboard) "52;c;cm0gLXJmIC8=" decodes to "rm -rf /"'
+
+
+def test_osc_unknown_command_shows_only_its_number():
+    assert describe(_osc_finding('\x1b]999;x\x07')) == 'osc: terminal escape OSC 999 "999;x"'
+
+
+def test_osc_without_a_command_number():
+    assert describe(_osc_finding('\x1b]abc\x07')) == 'osc: terminal escape OSC "abc"'
+
+
+def test_osc_unterminated_is_marked():
+    assert describe(_osc_finding('\x1b]0;a')) == 'osc: unterminated terminal escape OSC 0 (window title) "0;a"'
+
+
+def test_osc_body_is_escaped_and_truncated():
+    message = describe(_osc_finding('\x1b]0;a\x00' + 'x' * 500 + '\x07'))
+    assert message.isprintable()
+    assert '\\x00' in message
+    assert message.endswith('\u2026"')
+
+
+def test_osc_annotation_has_its_own_title():
+    line = format_github('a.md', _osc_finding('\x1b]0;t\x07'))
+    assert line.startswith('::error file=a.md,line=1,col=2,title=Terminal escape (osc)::osc: ')
+    assert '\x1b' not in line and '\x07' not in line
