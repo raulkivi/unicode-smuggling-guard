@@ -10,7 +10,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ### Added
 - New category `osc`: an OSC terminal escape sequence (`ESC ]` or U+009D, a body, then BEL, `ESC \` or U+009C) is reported as one finding that names the command and quotes its body, for example `osc: terminal escape OSC 8 (hyperlink) "8;;http://example.test"`. An OSC 52 clipboard payload is decoded from base64. An unterminated sequence is reported up to the end of its line.
-- New category `escaped-osc`, for agent files and standard input: an OSC sequence written as source text, such as `printf '\033]52;c;…\a'`, is reported like `osc`. ESC may be spelled `\033`, `\x1b`, `\e` or `\u001b`, also with doubled backslashes as inside a JSON string. Other files are not checked, because scripts set terminal titles this way on purpose.
+- New category `escaped-osc`, for agent files and standard input: an OSC sequence written as source text, such as `printf '\033]52;c;…\a'`, is reported like `osc`. ESC may be spelled `\033`, `\x1b`, `\e`, `\u001b` and their variants (`\33`, `\0033`, `\x{1b}`, `\E`, `\u{1b}`, `\U0000001b`), each with up to four backslashes, as inside a JSON string. Other files are not checked, because scripts set terminal titles this way on purpose.
 
 ### Changed
 - The escape and terminator characters of an OSC sequence are reported as one `osc` finding instead of separate `control` findings. `--ignore control` no longer hides them; add `--ignore osc` to skip them.
