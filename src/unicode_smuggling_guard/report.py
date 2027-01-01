@@ -52,11 +52,11 @@ def _describe_osc(finding: Finding) -> str:
         found += f' {sequence.command}' + (f' ({sequence.name})' if sequence.name else '')
     payload = decode(finding.category, finding.codepoints)
     decoded = f' decodes to "{_printable(payload)}"' if payload else ''
-    return f'{finding.category.value}: {found} "{_printable(sequence.body)}"{decoded}'
+    return f'{finding.category.value}: {found} "{_printable(sequence.body)}"{decoded}; risk: {sequence.risk}'
 
 
 def describe(finding: Finding) -> str:
-    """One-line explanation: category, what was found, and any decoded payload."""
+    """One-line explanation: category, what was found, any decoded payload, and the risk of an OSC sequence."""
     cps = finding.codepoints
     if finding.category in _OSC_KINDS:
         return _describe_osc(finding)
