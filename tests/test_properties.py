@@ -45,7 +45,8 @@ def test_findings_point_at_the_characters_they_report(text):
     for finding in scan(text):
         for offset, cp in enumerate(finding.codepoints):
             assert ord(_char_at(text, finding.line, finding.column + offset)) == cp
-            assert classify(chr(cp)) is finding.category
+            # An OSC finding quotes the whole sequence, printable body included.
+            assert finding.category is Category.OSC or classify(chr(cp)) is finding.category
 
 
 @given(st.text())
@@ -100,6 +101,22 @@ def test_summary_row_count_matches_findings(payload):
 def test_describe_never_raises(text):
     for finding in scan(text):
         assert describe(finding).startswith(finding.category.value + ':')
+
+
+OSC_BODY = st.text(alphabet=st.characters(exclude_characters='\x07\x18\x1a\x1b\x9c\r\n'))
+
+
+@given(ASCII_PREFIX, st.sampled_from(['\x1b]', '\x9d']), OSC_BODY, st.sampled_from(['\x07', '\x1b\\', '\x9c']))
+def test_osc_sequence_is_found_whole(prefix, introducer, body, terminator):
+    sequence = introducer + body + terminator
+    assert scan(prefix + sequence + 'x')[0] == Finding(1, len(prefix) + 1, Category.OSC, tuple(map(ord, sequence)))
+
+
+@given(st.text(alphabet=st.sampled_from('\x1b]\x9d\x9c\x07\\;052ab\n')))
+def test_osc_output_is_single_line_and_printable(text):
+    for finding in scan(text):
+        assert format_text('a.md', finding).isprintable()
+        assert format_github('a.md', finding).isprintable()
 
 
 @given(st.text())

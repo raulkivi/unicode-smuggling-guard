@@ -6,7 +6,8 @@ import unicodedata
 
 class Category(enum.Enum):
     """Kinds of finding: invisible characters, ordered by how directly they carry a
-    payload, then visible chat-template tokens that forge conversation turns."""
+    payload, then terminal escape sequences and visible chat-template tokens that
+    forge conversation turns."""
 
     TAG = 'tag'
     VARIATION_SELECTOR = 'variation-selector'
@@ -14,6 +15,7 @@ class Category(enum.Enum):
     ZERO_WIDTH = 'zero-width'
     CONTROL = 'control'
     INVISIBLE = 'invisible'
+    OSC = 'osc'
     CONTROL_TOKEN = 'control-token'  # noqa: S105 - a category name, not a credential
 
 

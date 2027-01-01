@@ -12,6 +12,7 @@ from typing import NamedTuple
 
 from .categories import Category
 from .decode import decode
+from .osc import parse as parse_osc
 from .scanner import Finding
 
 _PAYLOAD_PREVIEW = 120
@@ -35,9 +36,21 @@ def _printable(text: str) -> str:
     return escaped if len(escaped) <= _PAYLOAD_PREVIEW else escaped[:_PAYLOAD_PREVIEW] + '\u2026'
 
 
+def _describe_osc(finding: Finding) -> str:
+    sequence = parse_osc(finding.codepoints)
+    found = ('' if sequence.terminated else 'unterminated ') + 'terminal escape OSC'
+    if sequence.command is not None:
+        found += f' {sequence.command}' + (f' ({sequence.name})' if sequence.name else '')
+    payload = decode(finding.category, finding.codepoints)
+    decoded = f' decodes to "{_printable(payload)}"' if payload else ''
+    return f'{finding.category.value}: {found} "{_printable(sequence.body)}"{decoded}'
+
+
 def describe(finding: Finding) -> str:
     """One-line explanation: category, what was found, and any decoded payload."""
     cps = finding.codepoints
+    if finding.category is Category.OSC:
+        return _describe_osc(finding)
     if finding.category is Category.CONTROL_TOKEN:
         return f'{finding.category.value}: chat-template token "{_printable("".join(map(chr, cps)))}"'
     if len(cps) == 1:
@@ -62,14 +75,23 @@ def _escape_command_property(text: str) -> str:
     return _escape_command_data(text).replace(':', '%3A').replace(',', '%2C')
 
 
+def _escape_command_path(path: str) -> str:
+    """Escapes what could drive a terminal showing the log; CR and LF stay for percent-encoding,
+    which GitHub decodes, so the annotation still names the real file."""
+    return ''.join(c if c in '\r\n' else _escape_char(c) for c in path)
+
+
+_TITLES = {Category.CONTROL_TOKEN: 'Chat-template token', Category.OSC: 'Terminal escape'}
+
+
 def _title(category: Category) -> str:
-    return 'Chat-template token' if category is Category.CONTROL_TOKEN else 'Hidden Unicode'
+    return _TITLES.get(category, 'Hidden Unicode')
 
 
 def format_github(path: str, finding: Finding) -> str:
     """A workflow ::error command, so the finding shows inline on the PR diff."""
     props = ','.join([
-        f'file={_escape_command_property(path)}',
+        f'file={_escape_command_property(_escape_command_path(path))}',
         f'line={finding.line}',
         f'col={finding.column}',
         f'title={_escape_command_property(f"{_title(finding.category)} ({finding.category.value})")}',
@@ -95,8 +117,9 @@ def format_not_scanned_text(skipped: NotScanned) -> str:
 
 def format_not_scanned_github(skipped: NotScanned) -> str:
     """A workflow ::warning (or ::error when fatal), so an unscanned file cannot pass unnoticed."""
-    props = f'file={_escape_command_property(skipped.path)},title=Not scanned'
-    return f'::{_level(skipped)} {props}::{_escape_command_data(f"{skipped.path}: {skipped.reason}")}'
+    path = _escape_command_path(skipped.path)
+    props = f'file={_escape_command_property(path)},title=Not scanned'
+    return f'::{_level(skipped)} {props}::{_escape_command_data(f"{path}: {skipped.reason}")}'
 
 
 _MARKDOWN_SYNTAX = re.compile(r'([\\`*_\[\]()!<>|~#&])')
@@ -106,11 +129,15 @@ def _escape_markdown(text: str) -> str:
     return _MARKDOWN_SYNTAX.sub(r'\\\1', text)
 
 
+def _markdown_path(path: str) -> str:
+    return _escape_markdown(escape_path(path))
+
+
 def _findings_markdown(results: Sequence[tuple[str, Finding]]) -> str:
     if not results:
         return '### Hidden Unicode: none found\n'
     rows = [
-        f'| {_escape_markdown(path)} | {f.line}:{f.column} | {f.category.value} | {_escape_markdown(describe(f))} |'
+        f'| {_markdown_path(path)} | {f.line}:{f.column} | {f.category.value} | {_escape_markdown(describe(f))} |'
         for path, f in results
     ]
     header = ['### Hidden Unicode found', '', '| File | Line:Col | Category | Detail |', '|---|---|---|---|']
@@ -120,7 +147,7 @@ def _findings_markdown(results: Sequence[tuple[str, Finding]]) -> str:
 def _not_scanned_markdown(skipped: Sequence[NotScanned]) -> str:
     if not skipped:
         return ''
-    rows = [f'| {_escape_markdown(s.path)} | {_level(s)} | {_escape_markdown(s.reason)} |' for s in skipped]
+    rows = [f'| {_markdown_path(s.path)} | {_level(s)} | {_escape_markdown(s.reason)} |' for s in skipped]
     header = ['', '### Not scanned', '', '| File | Level | Reason |', '|---|---|---|']
     return '\n'.join(header + rows) + '\n'
 
